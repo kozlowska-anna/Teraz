@@ -1,0 +1,4 @@
+# Jednolite końce linii (LF) niezależnie od ustawień core.autocrlf na danym komputerze.
+* text=auto eol=lf
+*.png binary
+*.ico binary

@@ -1,0 +1,5 @@
+node_modules/
+# Kopia app/ budowana skryptem (scripts/build-web.mjs) — źródłem prawdy jest katalog app/
+www/
+# Obrazy ikon generowane z app/icon.svg (scripts/icons.mjs)
+assets/*.png

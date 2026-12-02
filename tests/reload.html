@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test przeładowania Teraz</title>
+  <style>body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; } .pass { color: #2f6b3a; } .fail { color: #a3342b; font-weight: 600; }</style>
+  <script type="module">
+    // Prawdziwy test trwałości: krok 1 zapisuje rekord i PRZEŁADOWUJE stronę
+    // (nowy kontekst JS, nowe połączenie z bazą), krok 2 sprawdza, czy rekord jest.
+    import { openStore, deleteDatabase } from '../app/src/store.js';
+
+    const KEY = 'teraz-reload-test';
+    const out = document.getElementById('out');
+    const report = (ok, text) => {
+      window.__reloadResult = { ok, text };
+      document.title = ok ? 'PASS reload' : 'FAIL reload';
+      out.className = ok ? 'pass' : 'fail';
+      out.textContent = text;
+    };
+
+    const pending = sessionStorage.getItem(KEY);
+    if (!pending) {
+      const name = `teraz-reload-${crypto.randomUUID()}`;
+      const store = await openStore({ name });
+      const r = await store.addReminder({ title: 'Przetrwam przeładowanie', due: '2026-11-17' });
+      store.close();
+      sessionStorage.setItem(KEY, JSON.stringify({ name, id: r.id, expected: r }));
+      out.textContent = 'Zapisano, przeładowuję…';
+      location.reload();
+    } else {
+      sessionStorage.removeItem(KEY);
+      const { name, id, expected } = JSON.parse(pending);
+      try {
+        const store = await openStore({ name });
+        const got = await store.getReminder(id);
+        store.close();
+        const ok = JSON.stringify(got) === JSON.stringify(expected);
+        report(ok, ok ? `OK: rekord ${id} odczytany po przeładowaniu strony, zgodny z zapisanym.`
+                      : `BŁĄD: po przeładowaniu otrzymano ${JSON.stringify(got)}`);
+      } catch (err) {
+        report(false, `BŁĄD: ${err.message}`);
+      } finally {
+        await deleteDatabase(name);
+      }
+    }
+  </script>
+</head>
+<body>
+  <h1>Test trwałości po przeładowaniu</h1>
+  <p id="out">Uruchamianie…</p>
+  <p><a href="index.html">← testy jednostkowe</a></p>
+</body>
+</html>

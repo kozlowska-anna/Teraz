@@ -1,0 +1,19 @@
+{
+  "name": "teraz-android",
+  "private": true,
+  "version": "0.1.2",
+  "description": "Teraz na Androidzie — powłoka Capacitor dla app/ (docs/projekt-android.md, etap 6A).",
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "icons": "node scripts/icons.mjs && npx capacitor-assets generate --android",
+    "sync": "node scripts/build-web.mjs && npx cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5"
+  }
+}

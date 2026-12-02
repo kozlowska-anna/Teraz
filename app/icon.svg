@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Znak T¹: litera T i jedynka jako indeks górny po prawej stronie.
+       Jedynka jest kształtem (nie tekstem), więc wygląda tak samo bez względu na czcionki systemu. -->
+  <!-- Paleta „Impresja”: granat łodzi, jasna mgła, jedynka w kolorze słońca. -->
+  <rect width="64" height="64" rx="16" fill="#1e252d"/>
+  <path d="M11 17h28v7H28.5v24h-7V24H11z" fill="#f2f5f6"/>
+  <path d="M45 15.5l5.5-3H54v19h-5V18.5l-3.4 1.8z" fill="#f8644c"/>
+</svg>

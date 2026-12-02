@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Teraz (6B.5c): tylko HTTPS, tylko systemowe urzędy certyfikacji (Tailscale serve używa certyfikatów Let's Encrypt).
+     Bez wyjątków dla ruchu nieszyfrowanego i bez certyfikatów dodanych przez użytkownika. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

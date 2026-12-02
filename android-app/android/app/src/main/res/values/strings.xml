@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Teraz</string>
+    <string name="title_activity_main">Teraz</string>
+    <string name="package_name">app.teraz</string>
+    <string name="custom_url_scheme">app.teraz</string>
+</resources>

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Próba szyfrowania</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #fff; color: #1d1f21; max-width: 46rem; }
+    button { font: inherit; padding: 8px 14px; margin: 4px 8px 4px 0; }
+    pre { background: #f2f5f6; padding: 12px; white-space: pre-wrap; }
+    .ok { color: #2f6b3a; } .bad { color: #a3342b; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Próba szyfrowania (ADR 0004, krok 0)</h1>
+  <p>Działa na osobnej bazie <code>teraz-proba-szyfrowania</code>, nie dotyka danych Teraz. Hasło jest testowe.</p>
+  <p>
+    <button id="b1" type="button">1. Pomiar i zapis</button>
+    <button id="b2" type="button">2. Odczyt (po przeładowaniu, F5)</button>
+    <button id="b3" type="button">Usuń bazę próby</button>
+  </p>
+  <pre id="out">Kliknij „1. Pomiar i zapis”. Potem F5 i „2. Odczyt”.</pre>
+  <script type="module">
+    const DB = 'teraz-proba-szyfrowania';
+    const PASS = 'proba-haslo-testowe';
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    const out = document.getElementById('out');
+    const log = (s, cls) => {
+      const line = document.createElement('div');
+      line.textContent = s;
+      if (cls) line.className = cls;
+      out.append(line);
+    };
+
+    function openDb() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('meta', { keyPath: 'key' });
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    }
+    async function put(v) {
+      const db = await openDb();
+      await new Promise((res, rej) => { const t = db.transaction('meta', 'readwrite'); t.objectStore('meta').put(v); t.oncomplete = res; t.onerror = () => rej(t.error); });
+      db.close();
+    }
+    async function get(key) {
+      const db = await openDb();
+      const v = await new Promise((res, rej) => { const r = db.transaction('meta').objectStore('meta').get(key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      db.close();
+      return v;
+    }
+
+    async function kek(password, salt, iterations) {
+      const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base,
+        { name: 'AES-KW', length: 256 }, false, ['wrapKey', 'unwrapKey']);
+    }
+    const aad = (id, field) => enc.encode(`teraz:${id}:${field}`);
+
+    document.getElementById('b1').addEventListener('click', async () => {
+      out.textContent = '';
+      try {
+        log(`Przeglądarka: ${navigator.userAgent}`);
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const times = {};
+        for (const n of [200000, 600000, 1000000, 2000000]) {
+          const t0 = performance.now();
+          await kek(PASS, salt, n);
+          times[n] = Math.round(performance.now() - t0);
+          log(`PBKDF2 ${n.toLocaleString('pl')} iteracji: ${times[n]} ms`);
+        }
+        const per = times[2000000] / 2000000;
+        const target = Math.round(1000 / per / 100000) * 100000;
+        log(`Na ok. 1 s wychodzi ok. ${target.toLocaleString('pl')} iteracji.`, 'ok');
+        const iterations = 600000;
+        const k = await kek(PASS, salt, iterations);
+        // DEK musi być wyciągalny tylko w chwili opakowania; po odpakowaniu ustawiamy extractable: false.
+        const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+        const wrapped = await crypto.subtle.wrapKey('raw', dek, k, 'AES-KW');
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad('rec-1', 'title') }, dek,
+          enc.encode('Tajny tytuł próby — zażółć gęślą jaźń 🔁'));
+        await put({ key: 'probe', salt, iterations, wrapped, iv, ct, savedAt: new Date().toISOString() });
+        log('Zapisano opakowany klucz i zaszyfrowany tytuł w bazie próby.', 'ok');
+        log('Teraz odśwież stronę (F5) i kliknij „2. Odczyt”.');
+      } catch (e) {
+        log(`BŁĄD: ${e?.name}: ${e?.message}`, 'bad');
+      }
+    });
+
+    document.getElementById('b2').addEventListener('click', async () => {
+      out.textContent = '';
+      try {
+        const v = await get('probe');
+        if (!v) { log('Brak zapisu — najpierw krok 1.', 'bad'); return; }
+        log(`Zapis z ${v.savedAt}; typy po odczycie: salt ${v.salt?.constructor?.name}, wrapped ${v.wrapped?.constructor?.name}`);
+        const t0 = performance.now();
+        const d0 = Date.now();
+        const k = await kek(PASS, v.salt, v.iterations);
+        const tDerive = performance.now() - t0;
+        const dek = await crypto.subtle.unwrapKey('raw', v.wrapped, k, 'AES-KW', 'AES-GCM', false, ['encrypt', 'decrypt']);
+        log(`Odblokowanie hasłem (${v.iterations.toLocaleString('pl')} iteracji): wyprowadzenie ${Math.round(tDerive)} ms, `
+          + `razem ${Math.round(performance.now() - t0)} ms (zegar Date: ${Date.now() - d0} ms); klucz wyciągalny: ${dek.extractable}`,
+          dek.extractable ? 'bad' : 'ok');
+        const t1 = performance.now();
+        await kek(PASS, crypto.getRandomValues(new Uint8Array(16)), v.iterations);
+        log(`Dla porównania to samo hasło z nową solą: ${Math.round(performance.now() - t1)} ms`);
+        const t2 = performance.now();
+        await kek(PASS, v.salt, v.iterations);
+        log(`I jeszcze raz ta sama sól: ${Math.round(performance.now() - t2)} ms`);
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv, additionalData: aad('rec-1', 'title') }, dek, v.ct);
+        log(`Odszyfrowany tytuł: ${dec.decode(pt)}`, 'ok');
+        try {
+          await crypto.subtle.exportKey('raw', dek);
+          log('Klucz dało się wyeksportować — NIE powinno.', 'bad');
+        } catch { log('Klucza nie da się wyeksportować (dobrze).', 'ok'); }
+        try {
+          const bad = await kek('zle-haslo', v.salt, v.iterations);
+          await crypto.subtle.unwrapKey('raw', v.wrapped, bad, 'AES-KW', 'AES-GCM', false, ['decrypt']);
+          log('Złe hasło przeszło — NIE powinno.', 'bad');
+        } catch { log('Złe hasło odrzucone (dobrze).', 'ok'); }
+        try {
+          await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv, additionalData: aad('rec-2', 'title') }, dek, v.ct);
+          log('Treść podmieniona do innego rekordu przeszła — NIE powinna.', 'bad');
+        } catch { log('Treść przeniesiona do innego rekordu odrzucona (dobrze).', 'ok'); }
+        try {
+          const ct = new Uint8Array(v.ct.byteLength ? v.ct : v.ct.buffer); const copy = ct.slice(); copy[0] ^= 1;
+          await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv, additionalData: aad('rec-1', 'title') }, dek, copy);
+          log('Uszkodzony szyfrogram przeszedł — NIE powinien.', 'bad');
+        } catch { log('Uszkodzony szyfrogram odrzucony (dobrze).', 'ok'); }
+        log('Gotowe. Skopiuj wyniki z obu kroków i wklej je w rozmowie.');
+      } catch (e) {
+        log(`BŁĄD: ${e?.name}: ${e?.message}`, 'bad');
+      }
+    });
+
+    document.getElementById('b3').addEventListener('click', () => {
+      const r = indexedDB.deleteDatabase(DB);
+      r.onsuccess = () => { out.textContent = 'Baza próby usunięta.'; };
+      r.onerror = () => { out.textContent = `Nie udało się usunąć: ${r.error}`; };
+    });
+  </script>
+</body>
+</html>

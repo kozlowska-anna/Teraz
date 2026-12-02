@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.ts.net; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17181a" media="(prefers-color-scheme: dark)">
+  <title>Teraz</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <!-- Komunikat o innej karcie: blokuje aktualizację albo zaktualizowała bazę (store.js: onBlocked/onStale). -->
+  <div id="db-notice" class="db-notice" role="alert" hidden>
+    <p id="db-notice-text"></p>
+    <button id="db-notice-reload" type="button" class="btn-secondary" hidden>Przeładuj</button>
+  </div>
+  <main class="shell">
+    <header class="masthead">
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true"><span class="brand-t">T</span><span class="brand-sup">1</span></span>Teraz</h1>
+      <p class="tagline">Nie wszystko naraz. Masz to w Teraz.</p>
+      <div class="masthead-tools">
+        <button id="lock-btn" type="button" class="btn-secondary lock-btn" hidden>Zablokuj</button>
+        <!-- Ustawienia (sekcja J, 1.12.2026): trybik prowadzi do włączania funkcji i do kopii, bezpieczeństwa,
+             synchronizacji (przeniesione spod listy — decyzja użytkowniczki). -->
+        <button id="settings-btn" type="button" class="copy-btn settings-btn" title="Ustawienia" aria-label="Ustawienia" hidden></button>
+      </div>
+    </header>
+
+    <!-- Kopia przed migracją: pokazywany tylko, gdy baza w przeglądarce ma starszą wersję niż aplikacja. -->
+    <section id="upgrade-screen" class="upgrade-screen" aria-labelledby="upgrade-title" hidden>
+      <h2 id="upgrade-title" class="upgrade-title" tabindex="-1">Aktualizacja danych Teraz</h2>
+      <p>Ta wersja Teraz zapisuje dane w przeglądarce w nowy sposób. Zmiana jest jednorazowa i niczego nie usuwa,
+        ale zanim się wykona, warto pobrać kopię zapasową obecnych danych.</p>
+      <p id="upgrade-status" class="upgrade-status" role="status"></p>
+      <div class="edit-actions">
+        <button id="upgrade-backup" type="button" class="btn-primary">Pobierz kopię zapasową</button>
+        <button id="upgrade-continue" type="button" class="btn-secondary">Aktualizuj teraz</button>
+      </div>
+    </section>
+
+    <!-- Odblokowanie hasłem (ADR 0004, krok 3c): przy otwarciu zaszyfrowanej bazy, zanim pojawi się jakakolwiek treść. -->
+    <section id="unlock-screen" class="upgrade-screen" aria-labelledby="unlock-title" hidden>
+      <h2 id="unlock-title" class="upgrade-title" tabindex="-1">Teraz jest zablokowane</h2>
+      <div id="unlock-body"></div>
+    </section>
+
+    <!-- Widok listy (domyślny). Ukrywany, gdy otwarte są szczegóły. -->
+    <div id="list-view">
+    <form id="add-form" class="composer" autocomplete="off" novalidate>
+      <label class="sr-only" for="title">Treść przypomnienia</label>
+      <!-- Sekcja K: pisanie treści. Enter dodaje, Shift+Enter robi nową linię; pierwsza linia staje się tytułem. -->
+      <textarea id="title" name="title" class="composer-title" rows="1" required enterkeyhint="done"
+                placeholder="O czym pamiętać?" aria-describedby="composer-hint"></textarea>
+      <p id="composer-hint" class="sr-only">Enter dodaje przypomnienie, Shift+Enter robi nową linię. Pierwsza linia staje się tytułem, dalsze — opisem.</p>
+      <div id="notes-field" class="composer-notes" hidden>
+        <label class="sr-only" for="notes">Opis (opcjonalnie)</label>
+        <textarea id="notes" name="notes" rows="4"
+                  placeholder="Opis (opcjonalnie). Ctrl+Enter dodaje przypomnienie."></textarea>
+      </div>
+      <div class="composer-row">
+        <button type="button" id="due-toggle" class="due-picker-toggle is-none"
+                aria-expanded="false" aria-controls="due-picker">Termin (opcjonalnie)</button>
+        <button type="button" id="due-clear" class="due-clear" aria-label="Usuń wybrany termin" hidden>×</button>
+        <button type="button" id="notes-toggle" class="notes-toggle"
+                aria-expanded="false" aria-controls="notes-field">+ opis</button>
+        <button type="submit" class="btn-primary">Dodaj</button>
+      </div>
+      <div id="due-picker" class="picker" hidden></div>
+      <p id="form-error" class="form-error" role="alert" hidden></p>
+    </form>
+
+    <div class="view-switch" role="group" aria-label="Widok">
+      <button id="view-focus" type="button" class="view-btn" aria-pressed="false" aria-controls="focus-section">
+        Na teraz <span id="focus-count" class="view-count"></span>
+      </button>
+      <button id="view-week" type="button" class="view-btn" aria-pressed="false" aria-controls="week-section">
+        7 dni <span id="week-count" class="view-count"></span>
+      </button>
+      <button id="view-all" type="button" class="view-btn" aria-pressed="true" aria-controls="all-section">
+        Wszystkie <span id="all-count" class="view-count"></span>
+      </button>
+      <button id="view-history" type="button" class="view-btn" aria-pressed="false" aria-controls="history-section">
+        Historia <span id="history-count" class="view-count"></span>
+      </button>
+    </div>
+
+    <!-- Historia: wykonane przypomnienia, od ostatnio ukończonych. -->
+    <section id="history-section" aria-labelledby="history-heading" hidden>
+      <h2 id="history-heading" class="section-title" tabindex="-1">Historia</h2>
+      <div class="history-search">
+        <label class="sr-only" for="history-query">Szukaj w historii (tytuł i opis)</label>
+        <input id="history-query" type="search" placeholder="Szukaj w historii…" autocomplete="off" enterkeyhint="search">
+      </div>
+      <ul id="history-list" class="list history-list"></ul>
+      <p id="history-empty" class="empty" hidden></p>
+    </section>
+
+    <!-- „Na teraz”: tylko ręcznie wybrane sprawy, w ręcznie ustalonej kolejności. -->
+    <section id="focus-section" aria-labelledby="focus-heading" hidden>
+      <div class="section-head">
+        <h2 id="focus-heading" class="section-title" tabindex="-1">Na teraz</h2>
+        <button id="reorder-toggle" type="button" class="btn-link" aria-pressed="false" hidden>Zmień kolejność</button>
+      </div>
+      <p id="focus-hint" class="focus-hint" hidden></p>
+      <ol id="focus-list" class="list focus-list"></ol>
+      <p id="focus-empty" class="empty" hidden>
+        Nic tu jeszcze nie ma. W widoku „Wszystkie” dotknij pinezki przy sprawach, które wybierasz na teraz.
+      </p>
+    </section>
+
+    <!-- „7 dni”: zaległe, najbliższe 7 dni (po dniach) i bez terminu (decyzja 22.11.2026). -->
+    <section id="week-section" aria-labelledby="week-heading" hidden>
+      <h2 id="week-heading" class="section-title" tabindex="-1">Najbliższe 7 dni</h2>
+      <div id="week-groups" class="week-groups"></div>
+      <p id="week-empty" class="empty" hidden>Na najbliższe 7 dni nic nie ma i nic nie zalega. Co nie teraz, to w Teraz.</p>
+    </section>
+
+    <section id="all-section" aria-labelledby="list-heading">
+      <h2 id="list-heading" class="section-title" tabindex="-1">Wszystkie <span id="count" class="count"></span></h2>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="empty" hidden>Pusto. Co nie teraz, to w Teraz.</p>
+    </section>
+
+    </div>
+
+    <!-- Ustawienia (adres #/ustawienia, sekcja J). Funkcje włączane według potrzeby — tylko na tym urządzeniu. -->
+    <section id="settings-view" class="settings-view" aria-labelledby="settings-title" hidden>
+      <div class="detail-bar">
+        <button id="settings-back" type="button" class="btn-back" aria-label="Wróć do listy">← Lista</button>
+      </div>
+      <h2 id="settings-title" class="section-title" tabindex="-1">Ustawienia</h2>
+      <h3 class="data-heading">Funkcje</h3>
+      <p class="settings-note">Włącz to, z czego teraz korzystasz. Wyłączenie niczego nie usuwa — po ponownym włączeniu
+        wszystko wraca. Ustawienia dotyczą tylko tego urządzenia.</p>
+      <label class="setting-row" for="set-focus">
+        <input id="set-focus" type="checkbox" role="switch">
+        <span class="setting-text"><strong>Na teraz</strong>
+          <span class="setting-hint">Krótka lista spraw wybranych pinezką, w Twojej kolejności.</span></span>
+      </label>
+      <section class="data-panel">
+      <button id="data-toggle" class="data-toggle" type="button" aria-expanded="false" aria-controls="data-body">
+        Kopia zapasowa, bezpieczeństwo i synchronizacja
+      </button>
+      <div id="data-body" class="data-body" hidden>
+        <h3 class="data-heading">Kopia zapasowa</h3>
+        <p id="plain-backup-note" class="data-warning">
+          <strong>Kopia to nieszyfrowany plik JSON.</strong> Każdy, kto ma do niego dostęp, może go przeczytać
+          (także usługi synchronizacji plików).
+        </p>
+        <p id="export-off-note" class="data-warning" hidden>
+          <strong>Kopia jest zaszyfrowana.</strong> Otworzy ją hasło z chwili eksportu albo kod odzyskiwania
+          z tamtej chwili. Po zmianie hasła starsze kopie nadal wymagają dawnego hasła.
+          Import zapisze dane z pliku zaszyfrowane.
+        </p>
+        <div class="data-actions">
+          <button id="export-btn" type="button" class="btn-secondary">Eksportuj do pliku</button>
+          <button id="export-plain-btn" type="button" class="btn-secondary" hidden>Eksportuj bez szyfrowania…</button>
+          <button id="import-btn" type="button" class="btn-secondary">Importuj z pliku…</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div id="import-panel" class="import-panel" tabindex="-1" hidden></div>
+
+        <h3 class="data-heading">Bezpieczeństwo</h3>
+        <div id="security-panel" class="security-panel" tabindex="-1"></div>
+
+        <!-- Synchronizacja (6B.5): łączność wyłącznie z serwerem w sieci Tailscale (CSP: https://*.ts.net). -->
+        <h3 class="data-heading">Synchronizacja</h3>
+        <div id="sync-panel" class="security-panel" tabindex="-1"></div>
+      </div>
+    </section>
+    </section>
+
+    <!-- Widok szczegółów przypomnienia (adres #/p/<id>): odczyt, edycja, usuwanie. -->
+    <section id="detail-view" class="detail" aria-labelledby="detail-title" hidden>
+      <div class="detail-bar">
+        <button id="detail-back" type="button" class="btn-back" aria-label="Wróć do listy">← Lista</button>
+        <div class="detail-tools">
+          <!-- Ikony zamiast napisów (decyzja użytkowniczki 1.12.2026, pomysł S): pasek działa na sprawę na ekranie —
+               przy wystąpieniu powtarzania kosz usuwa to wystąpienie; powtarzanie zmienia się w edycji (tam też
+               „Zakończ”). Opis niesie aria-label i title (fillDetail). -->
+          <button id="detail-edit" type="button" class="copy-btn" title="Edytuj" aria-label="Edytuj"></button>
+          <button id="detail-delete" type="button" class="copy-btn" title="Usuń" aria-label="Usuń"></button>
+          <!-- „Zapisz” także u góry w edycji (decyzja użytkowniczki 1.12.2026): pasek przyklejony do góry ekranu, więc
+               przycisk jest zawsze pod ręką, a wysuwana klawiatura (u dołu) go nie zasłania. Ten sam formularz. -->
+          <button id="detail-save" type="submit" form="edit-form" class="btn-primary" hidden>Zapisz</button>
+          <button id="detail-copy" type="button" class="copy-btn" title="Kopiuj treść"></button>
+        </div>
+      </div>
+
+      <div id="detail-read">
+        <h2 id="detail-title" class="detail-title" tabindex="-1"></h2>
+        <p id="detail-due" class="detail-due"></p>
+        <div id="detail-notes" class="detail-notes"></div>
+        <!-- Dwie wersje z różnych urządzeń (6B.4b): porównanie i wybór jednej. -->
+        <div id="detail-conflict" class="conflict-detail" role="region" aria-label="Dwie wersje tej sprawy" hidden></div>
+      </div>
+
+      <form id="edit-form" class="edit-form" autocomplete="off" novalidate hidden>
+        <!-- „Na teraz” w edycji: ta sama pinezka co na liście, u góry (decyzja 27.11.2026); zapis dopiero „Zapisz”. -->
+        <div class="edit-top">
+          <label class="edit-label" for="edit-title">Tytuł</label>
+          <button type="button" id="edit-focus" class="pin-btn" aria-pressed="false" aria-label="Na teraz" hidden></button>
+        </div>
+        <input id="edit-title" class="edit-input" type="text" required>
+        <label class="edit-label" for="edit-notes">Opis <span class="edit-hint">(opcjonalnie)</span></label>
+        <textarea id="edit-notes" class="edit-input edit-notes" rows="12"></textarea>
+        <!-- Termin w edycji (decyzja 22.11.2026): zapisują się razem z resztą przyciskiem „Zapisz”. -->
+        <span class="edit-label" id="edit-due-label">Termin</span>
+        <div class="edit-due-row">
+          <button type="button" id="edit-due-toggle" class="due-picker-toggle" aria-expanded="false"
+                  aria-controls="edit-due-picker" aria-describedby="edit-due-label"></button>
+          <button type="button" id="edit-due-clear" class="due-clear" aria-label="Usuń termin" hidden>×</button>
+        </div>
+        <div id="edit-due-picker" class="picker" hidden></div>
+        <!-- Zadania cykliczne: ustawiane w edycji, żeby szybkie dodawanie zostało proste (decyzja 20.11.2026). -->
+        <!-- Przyciski zamiast fajeczki: nic nie dzieje się przed „Zapisz” (decyzja 22.11.2026). -->
+        <fieldset id="repeat-box" class="repeat-field" hidden>
+          <legend class="edit-label">Powtarzanie</legend>
+          <p id="repeat-current" class="repeat-current" hidden><span id="repeat-current-text"></span><span
+            id="repeat-end-note" class="sr-only" hidden> — zostanie zakończone po zapisaniu</span></p>
+          <div id="repeat-field" hidden>
+          <label class="sr-only" for="repeat-kind">Sposób powtarzania</label>
+          <select id="repeat-kind" class="edit-input">
+            <option value="none" hidden>Nie powtarzaj</option>
+            <option value="fixed">W stałym terminie</option>
+            <option value="weekdays">W wybrane dni tygodnia</option>
+            <option value="afterDone">Co jakiś czas od wykonania</option>
+          </select>
+          <div id="repeat-every" class="repeat-row" hidden>
+            <label for="repeat-interval">co</label>
+            <input id="repeat-interval" class="edit-input repeat-interval" type="number" min="1" step="1" value="1" inputmode="numeric">
+            <label class="sr-only" for="repeat-unit">Jednostka</label>
+            <select id="repeat-unit" class="edit-input repeat-unit"></select>
+          </div>
+          <div id="repeat-days" class="repeat-days" role="group" aria-label="Dni tygodnia" hidden></div>
+          <p id="repeat-preview" class="edit-hint repeat-preview" aria-live="polite"></p>
+          </div>
+          <div class="repeat-actions">
+            <button id="repeat-add" type="button" class="btn-secondary" hidden>Dodaj powtarzanie</button>
+            <button id="repeat-change" type="button" class="btn-secondary" hidden>Zmień</button>
+            <button id="repeat-end" type="button" class="btn-secondary" hidden>Zakończ</button>
+            <button id="repeat-back" type="button" class="btn-secondary" hidden>Nie zmieniaj</button>
+          </div>
+        </fieldset>
+        <!-- „Wykonane” w edycji (zgłoszenie użytkowniczki 28.11.2026): to samo kółko co na liście, pod powtarzaniem;
+             wykonanie następuje dopiero przy „Zapisz”, po pozostałych zmianach (np. po zakończeniu powtarzania). -->
+        <button type="button" id="edit-done" class="edit-done" aria-pressed="false" hidden></button>
+        <p class="edit-hint">Zmiany zapisuje „Zapisz” (albo Ctrl+Enter); „Anuluj” je odrzuca.</p>
+        <p id="edit-error" class="form-error" role="alert" hidden></p>
+        <div class="edit-actions">
+          <button type="submit" class="btn-primary">Zapisz</button>
+          <button id="edit-cancel" type="button" class="btn-secondary">Anuluj</button>
+        </div>
+      </form>
+
+      <div id="leave-warning" class="leave-warning" role="alertdialog"
+           aria-labelledby="leave-warning-text" tabindex="-1" hidden>
+        <p id="leave-warning-text">Masz niezapisane zmiany.</p>
+        <div class="edit-actions">
+          <button id="leave-save" type="button" class="btn-primary">Zapisz</button>
+          <button id="leave-discard" type="button" class="btn-secondary">Odrzuć zmiany</button>
+          <button id="leave-stay" type="button" class="btn-secondary">Wróć do edycji</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite">
+      <span id="toast-text"></span>
+      <button id="toast-undo" type="button" class="toast-undo" hidden>Cofnij</button>
+      <button id="toast-close" type="button" class="toast-close" aria-label="Zamknij komunikat" hidden>×</button>
+    </div>
+
+    <footer class="foot">
+      <span id="storage-status">Dane zapisują się tylko na tym urządzeniu.</span>
+    </footer>
+  </main>
+  <!-- Wydruk kodu odzyskiwania: wypełniany tylko na czas drukowania, potem czyszczony. -->
+  <div id="print-code" class="print-code" aria-hidden="true"></div>
+</body>
+</html>

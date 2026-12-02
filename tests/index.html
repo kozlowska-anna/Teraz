@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Testy Teraz</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #fff; color: #1d1f21; }
+    ul { list-style: none; padding: 0; } .pass { color: #2f6b3a; } .fail { color: #a3342b; font-weight: 600; }
+  </style>
+  <script src="../app/vendor/pouchdb-9.0.0.min.js"></script>
+  <script type="module">
+    import { run } from './harness.js';
+    import './model.test.js';
+    import './reschedule.test.js';
+    import './calendar.test.js';
+    import './backup.test.js';
+    import './backup-v2.test.js';
+    import './backup-v3.test.js';
+    import './card.test.js';
+    import './entry.test.js';
+    import './edit.test.js';
+    import './focus.test.js';
+    import './done.test.js';
+    import './history.test.js';
+    import './week.test.js';
+    import './recurrence.test.js';
+    import './store.test.js';
+    import './upgrade.test.js';
+    import './migration.test.js';
+    import './series.test.js';
+    import './app-settings.test.js';
+    import './app-smoke.test.js';
+    import './crypto.test.js';
+    import './encryption-store.test.js';
+    import './lock-store.test.js';
+    import './encrypted-backup-store.test.js';
+    import './rekey.test.js';
+    import './security-ui.test.js';
+    import './platform.test.js';
+    import './adopt.test.js';
+    import './envelope.test.js';
+    import './sync-engine.test.js';
+    import './sync-store.test.js';
+    import './key-rotation.test.js';
+    import './sync-app.test.js';
+    import './sync-ui.test.js';
+    import './conflict-ui.test.js';
+    run(document.getElementById('out'));
+  </script>
+</head>
+<body>
+  <h1>Testy Teraz</h1>
+  <p>Testy jednostkowe modelu i magazynu (tymczasowe bazy). <a href="reload.html">Test trwałości po przeładowaniu strony →</a></p>
+  <div id="out">Uruchamianie…</div>
+</body>
+</html>

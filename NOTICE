@@ -1,0 +1,15 @@
+Teraz
+Copyright (C) 2026 Anna Kozłowska
+
+Teraz is licensed under GPL-3.0-or-later. The complete license text is
+in the LICENSE file distributed with the project.
+
+Third-party software
+====================
+
+app/vendor/pouchdb-9.0.0.min.js — PouchDB 9.0.0
+(c) 2012-2024 Dale Harvey and the PouchDB team
+License: Apache-2.0 — see app/vendor/POUCHDB-LICENSE.
+
+The Android project (android-app/) uses Capacitor (MIT) and its plugins,
+installed from npm; their licenses are distributed with the packages.
